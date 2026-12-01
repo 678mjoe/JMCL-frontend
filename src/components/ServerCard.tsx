@@ -50,10 +50,10 @@ export function ServerCard({
         <div className="col-span-2 min-w-0 @xl/server-list:col-span-1">
           <button
             type="button"
-            className="flex max-w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex max-w-full items-center gap-3 rounded-[0.68rem] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={(event) => { event.stopPropagation(); onOpen(); }}
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+            <span className={cachedStatus?.state === "running" ? "grid size-9 shrink-0 place-items-center rounded-[0.68rem] bg-[var(--jmcl-online-soft)] text-[var(--jmcl-online)]" : "grid size-9 shrink-0 place-items-center rounded-[0.68rem] bg-muted text-muted-foreground"}>
               <ServerIcon className="size-4" aria-hidden="true" />
             </span>
             <span className="min-w-0 wrap-anywhere">
@@ -77,7 +77,7 @@ export function ServerCard({
             <div>
               <dt className="sr-only">{t("servers.status")}</dt>
               <dd>
-                <Badge variant={server.installed ? "secondary" : "outline"}>
+                <Badge variant={server.installed ? "success" : "outline"}>
                   {server.installed ? t("servers.installed") : t("servers.notInstalled")}
                 </Badge>
               </dd>

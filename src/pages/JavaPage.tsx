@@ -25,11 +25,13 @@ function runtimeLabel(r: JavaRuntime): string {
 function LocalRow({ runtime }: { runtime: JavaRuntime }) {
   return (
     <li className="flex min-w-0 items-center gap-3 px-(--jmcl-panel-padding) py-3">
-      <Coffee className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="grid size-8 shrink-0 place-items-center rounded-[0.62rem] bg-muted text-muted-foreground" aria-hidden="true">
+        <Coffee className="size-4" />
+      </span>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <span className="font-semibold [overflow-wrap:anywhere]">{runtimeLabel(runtime)}</span>
-          {runtime.vendor && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{runtime.vendor}</span>}
+          {runtime.vendor && <Badge variant="secondary">{runtime.vendor}</Badge>}
           {runtime.architecture && <Badge variant="outline">{runtime.architecture}</Badge>}
         </div>
         <p className="font-mono text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
@@ -61,7 +63,9 @@ function ManagedRow({
   return (
     <li className="min-w-0 px-(--jmcl-panel-padding) py-3">
       <div className="flex min-w-0 items-center gap-3">
-        <HardDrive className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="grid size-8 shrink-0 place-items-center rounded-[0.62rem] bg-muted text-muted-foreground" aria-hidden="true">
+          <HardDrive className="size-4" />
+        </span>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <span className="font-semibold [overflow-wrap:anywhere]">
@@ -92,7 +96,7 @@ function ManagedRow({
         )}
       </div>
       {confirming && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-destructive/25 bg-destructive/5 p-3">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[0.8rem] border border-destructive/25 bg-destructive/5 p-3">
           <p className="text-xs font-medium text-destructive">
             {t("content.removeConfirm")}
           </p>
@@ -276,15 +280,26 @@ export function JavaPage() {
                 return (
                   <Button
                     key={major}
-                    variant={satisfied ? "secondary" : "outline"}
-                    className="h-12 w-full min-w-0 flex-col gap-0.5 border-border px-2 text-center leading-none"
+                    variant="outline"
+                    className={
+                      satisfied
+                        ? "h-15 w-full min-w-0 flex-col justify-center gap-1 rounded-[0.9rem] border-[color-mix(in_srgb,var(--jmcl-online)_32%,transparent)] bg-[var(--jmcl-online-soft)]/55 px-3 py-2 text-center leading-none text-foreground transition-all hover:bg-[var(--jmcl-online-soft)]"
+                        : "h-15 w-full min-w-0 flex-col justify-center gap-1 rounded-[0.9rem] border-border px-3 py-2 text-center leading-none transition-all hover:border-primary/40 hover:bg-accent/50"
+                    }
                     disabled={operating}
                     aria-label={satisfied ? `${label} · ${t("java.satisfied")}` : label}
                     onClick={() => void install(major)}
                   >
-                    <span>{label}</span>
-                    <span className="flex h-3.5 items-center text-[0.6875rem] text-muted-foreground">
-                      {satisfied ? t("java.satisfied") : <Download className="size-3" aria-hidden="true" />}
+                    <span className="font-semibold">{label}</span>
+                    <span className="flex h-3.5 items-center gap-1 text-[0.6875rem] text-muted-foreground">
+                      {satisfied ? (
+                        <>
+                          <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--jmcl-online)]" />
+                          <span className="font-medium text-[var(--jmcl-online)]">{t("java.satisfied")}</span>
+                        </>
+                      ) : (
+                        <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                      )}
                     </span>
                   </Button>
                 );

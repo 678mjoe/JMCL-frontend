@@ -19,6 +19,7 @@ import { InstanceJavaCard } from "@/components/InstanceJavaCard";
 import { InstallTaskProgress } from "@/components/InstallTaskProgress";
 import { LogSheet } from "@/components/LogSheet";
 import { WorldsManager } from "@/components/WorldsManager";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText, useLauncher } from "@/lib/launcher";
@@ -279,10 +280,97 @@ export function InstanceDetailPage({
         </div>
       </header>
 
-      <div className="jmcl-panel grid divide-y divide-border lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:divide-x lg:divide-y-0">
+      <div className="jmcl-panel overflow-hidden">
+        <section
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-3 sm:px-5"
+          aria-labelledby="instance-status-title"
+        >
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 break-words">
+            <span className="inline-flex shrink-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={
+                  validateTask?.status === "error" || installTask?.status === "error" || launchTask?.status === "error"
+                    ? "size-2 rounded-full bg-destructive"
+                    : validating || installing || launching
+                      ? "size-2 rounded-full bg-[var(--jmcl-warning)]"
+                      : manifest.installed
+                        ? "size-2 rounded-full bg-[var(--jmcl-online)]"
+                        : "size-2 rounded-full bg-muted-foreground/50"
+                }
+              />
+              <h2 id="instance-status-title" className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                {t("detail.status")}
+              </h2>
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              {validating && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>{t("task.stage.validate")}</span>
+                </p>
+              )}
+              {validateTask?.status === "error" && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium text-destructive">
+                    {t("task.validate")} · {t("task.failed")}
+                  </p>
+                  <p className="text-xs text-destructive">{validateTask.message}</p>
+                  <Button variant="outline" size="xs" onClick={retryValidate}>
+                    {t("task.retryValidate")}
+                  </Button>
+                </div>
+              )}
+              {installTask?.status === "running" && (
+                <InstallTaskProgress task={installTask} />
+              )}
+              {installTask?.status === "error" && (
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-destructive">
+                    {t("task.failed")}
+                  </p>
+                  <p className="text-xs text-destructive">{installTask.message}</p>
+                </div>
+              )}
+              {installTask?.status === "success" && (
+                <p className="text-sm text-muted-foreground" role="status">
+                  {t("task.install")} · {t("task.success")}
+                </p>
+              )}
+              {launchTask?.status === "running" && (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>
+                    {t(launchTask.stage)}
+                    {launchTask.pid != null && ` · pid ${launchTask.pid}`}
+                  </span>
+                </p>
+              )}
+              {launchTask?.status === "success" && (
+                <p className="text-sm text-muted-foreground" role="status">
+                  {t("task.launch")} · {launchTask.message ?? t("task.success")}
+                </p>
+              )}
+              {launchTask?.status === "error" && (
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-destructive">
+                    {t("task.launch")} · {t("task.failed")}
+                  </p>
+                  <p className="text-xs text-destructive">{launchTask.message}</p>
+                </div>
+              )}
+              {!installTask && !launchTask && (!validateTask || validateTask.status === "success") && (
+                <p className="text-sm text-muted-foreground">
+                  {t(manifest.installed ? "detail.readyDescription" : "detail.installRequired")}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+
         <section className="flex min-w-0 flex-col gap-4 p-4 sm:p-5" aria-labelledby="instance-info-title">
           <h2 id="instance-info-title" className="text-base font-semibold">{t("detail.info")}</h2>
-          <dl className="grid gap-3 sm:grid-cols-2">
+          <dl className="grid gap-4 sm:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-xs text-muted-foreground">{t("detail.id")}</dt>
               <dd className="mt-1 break-all font-mono text-sm">{manifest.id}</dd>
@@ -293,14 +381,23 @@ export function InstanceDetailPage({
             </div>
             <div className="min-w-0">
               <dt className="text-xs text-muted-foreground">{t("detail.installState")}</dt>
-              <dd className="mt-1 text-sm">{t(manifest.installed ? "detail.installed" : "instances.notInstalled")}</dd>
+              <dd className="mt-1">
+                <Badge variant={manifest.installed ? "success" : "outline"}>
+                  {t(manifest.installed ? "detail.installed" : "instances.notInstalled")}
+                </Badge>
+              </dd>
             </div>
-            <div className="min-w-0 sm:col-span-2">
+            <div className="min-w-0 sm:col-span-3">
               <dt className="text-xs text-muted-foreground">{t("detail.directory")}</dt>
-              <dd className="mt-1 break-all font-mono text-xs leading-relaxed">{instanceDirectory}</dd>
+              <dd
+                title={instanceDirectory}
+                className="mt-1.5 rounded-[0.72rem] border border-border/70 bg-muted/35 px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all"
+              >
+                {instanceDirectory}
+              </dd>
             </div>
           </dl>
-          <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <Button
               variant="ghost"
               size="sm"
@@ -320,72 +417,6 @@ export function InstanceDetailPage({
               <Trash2 />
               {t("instances.delete")}
             </Button>
-          </div>
-        </section>
-
-        <section className="flex min-w-0 flex-col gap-3 p-4 sm:p-5" aria-labelledby="instance-status-title">
-          <h2 id="instance-status-title" className="text-base font-semibold">{t("detail.status")}</h2>
-          <div className="min-w-0 space-y-3 break-words">
-            {validating && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <Loader2 className="size-4 animate-spin" />
-                <span>{t("task.stage.validate")}</span>
-              </p>
-            )}
-            {validateTask?.status === "error" && (
-              <div className="space-y-2">
-                <p className="text-sm font-medium text-destructive">
-                  {t("task.validate")} · {t("task.failed")}
-                </p>
-                <p className="text-xs text-destructive">{validateTask.message}</p>
-                <Button variant="outline" size="xs" onClick={retryValidate}>
-                  {t("task.retryValidate")}
-                </Button>
-              </div>
-            )}
-            {installTask?.status === "running" && (
-              <InstallTaskProgress task={installTask} />
-            )}
-            {installTask?.status === "error" && (
-              <div className="space-y-2">
-                <p className="text-sm font-medium text-destructive">
-                  {t("task.failed")}
-                </p>
-                <p className="text-xs text-destructive">{installTask.message}</p>
-              </div>
-            )}
-            {installTask?.status === "success" && (
-              <p className="text-sm text-muted-foreground" role="status">
-                {t("task.install")} · {t("task.success")}
-              </p>
-            )}
-            {launchTask?.status === "running" && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <Loader2 className="size-4 animate-spin" />
-                <span>
-                  {t(launchTask.stage)}
-                  {launchTask.pid != null && ` · pid ${launchTask.pid}`}
-                </span>
-              </p>
-            )}
-            {launchTask?.status === "success" && (
-              <p className="text-sm text-muted-foreground" role="status">
-                {t("task.launch")} · {launchTask.message ?? t("task.success")}
-              </p>
-            )}
-            {launchTask?.status === "error" && (
-              <div className="space-y-2">
-                <p className="text-sm font-medium text-destructive">
-                  {t("task.launch")} · {t("task.failed")}
-                </p>
-                <p className="text-xs text-destructive">{launchTask.message}</p>
-              </div>
-            )}
-            {!installTask && !launchTask && (!validateTask || validateTask.status === "success") && (
-              <p className="text-sm text-muted-foreground">
-                {t(manifest.installed ? "detail.readyDescription" : "detail.installRequired")}
-              </p>
-            )}
           </div>
         </section>
       </div>

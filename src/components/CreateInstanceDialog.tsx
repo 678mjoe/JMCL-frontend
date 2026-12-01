@@ -332,7 +332,7 @@ export function CreateInstanceDialog({
                     id="create-version"
                     variant="outline"
                     aria-describedby="create-version-value"
-                    className="jmcl-field w-full justify-between gap-2 text-left font-normal"
+                    className="jmcl-field w-full justify-between gap-2 rounded-md text-left font-normal"
                     onClick={() => {
                       setVersionSearch("");
                       setChoosingVersion(true);

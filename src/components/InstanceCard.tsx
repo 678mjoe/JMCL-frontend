@@ -64,12 +64,12 @@ export function InstanceCard({
   const statusError = validationFailed || installFailed || launchFailed;
 
   const loader = instance.fabric_loader
-    ? { label: "Fabric", version: instance.fabric_loader, Icon: Layers3 }
+    ? { label: "Fabric", version: instance.fabric_loader, Icon: Layers3, chipClass: "bg-amber-500/12 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" }
     : instance.neoforge_version
-      ? { label: "NeoForge", version: instance.neoforge_version, Icon: Flame }
+      ? { label: "NeoForge", version: instance.neoforge_version, Icon: Flame, chipClass: "bg-orange-500/12 text-orange-800 dark:bg-orange-400/15 dark:text-orange-300" }
       : instance.forge_version
-        ? { label: "Forge", version: instance.forge_version, Icon: Anvil }
-        : { label: t("instances.vanilla"), version: null, Icon: Box };
+        ? { label: "Forge", version: instance.forge_version, Icon: Anvil, chipClass: "bg-slate-500/12 text-slate-700 dark:bg-slate-400/15 dark:text-slate-300" }
+        : { label: t("instances.vanilla"), version: null, Icon: Box, chipClass: "bg-muted text-foreground/75" };
 
   let status = t(installed ? "detail.installed" : "instances.notInstalled");
   if (validationFailed) status = t("task.failed");
@@ -113,8 +113,8 @@ export function InstanceCard({
     <div className={cn(
       "min-w-0 space-y-2 [overflow-wrap:anywhere]",
       featured
-        ? "max-w-lg rounded-lg border border-white/15 bg-black/15 p-3 [--muted-foreground:#dce2e9] [--muted:#414b57]"
-        : "mx-3 mb-3 rounded-lg bg-muted/45 p-3 sm:mx-4",
+        ? "max-w-lg rounded-[0.8rem] border border-white/15 bg-black/15 p-3 [--muted-foreground:#dce2e9] [--muted:#414b57]"
+        : "mx-3 mb-3 rounded-[0.8rem] bg-muted/45 p-3 sm:mx-4",
     )}>
       {validating && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -154,17 +154,17 @@ export function InstanceCard({
   const controls = (
     <>
       <Button
-        variant={featured ? "default" : "ghost"}
+        variant={featured ? "default" : "outline"}
         size={featured ? "lg" : "sm"}
-        className={featured ? "px-4 sm:px-5" : undefined}
+        className={featured ? "px-5 font-semibold shadow-sm" : "hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground"}
         onClick={installed ? onLaunch : onInstall}
         disabled={disabled || installing || validating || (installed && launching)}
       >
-        <ActionIcon aria-hidden="true" />
+        <ActionIcon aria-hidden="true" className={installed ? "fill-current" : undefined} />
         {t(installed ? "instances.launch" : "instances.install")}
       </Button>
       {featured && (
-        <Button variant="ghost" size="lg" className={featuredButton} onClick={onOpenDetail}>
+        <Button variant="ghost" size="lg" className={cn(featuredButton, "text-white/90")} onClick={onOpenDetail}>
           {t("instances.detail")}
         </Button>
       )}
@@ -222,7 +222,11 @@ export function InstanceCard({
           </div>
         )}
         <div className="min-w-0 max-w-2xl">
-          {installed && <p className="mb-2 text-sm font-medium text-primary">{t("instances.featured")}</p>}
+          {installed && (
+            <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[#a9e4c2] uppercase">
+              {t("instances.featured")}
+            </p>
+          )}
           <h2 id={headingId} className="text-[clamp(1.875rem,4vw,3.625rem)] leading-tight font-semibold tracking-tight [overflow-wrap:anywhere]">
             {instanceName}
           </h2>
@@ -240,10 +244,12 @@ export function InstanceCard({
   }
 
   return (
-    <article aria-labelledby={headingId} className="min-w-0 not-last:border-b">
+    <article aria-labelledby={headingId} className="min-w-0 transition-colors first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-muted/35 not-last:border-b">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-3 sm:px-4">
         <div className="flex min-w-0 flex-[1_1_10rem] items-center gap-3">
-          <loader.Icon className="size-5 shrink-0 text-muted-foreground" strokeWidth={1.65} aria-hidden="true" />
+          <span className={cn("grid size-9 shrink-0 place-items-center rounded-[0.68rem]", loader.chipClass)} aria-hidden="true">
+            <loader.Icon className="size-4" strokeWidth={1.8} />
+          </span>
           <div className="min-w-0">
             <h3 id={headingId} className="text-sm font-semibold leading-snug">
               {instanceName}

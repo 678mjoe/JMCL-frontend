@@ -42,7 +42,7 @@ function SettingRow({ id, label, description, wide, children }: {
     <div className={cn(
       "grid min-w-0 gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0 @min-[21rem]/settings-panel:items-center",
       wide
-        ? "@min-[21rem]/settings-panel:grid-cols-[minmax(0,1fr)_minmax(0,65%)]"
+        ? "@min-[21rem]/settings-panel:grid-cols-[minmax(0,1fr)_minmax(0,70%)]"
         : "@min-[21rem]/settings-panel:grid-cols-[minmax(0,1fr)_minmax(0,clamp(8rem,36cqi,11rem))]",
     )}>
       <div className="min-w-0 space-y-0.5">
@@ -119,7 +119,7 @@ function AccountsSection() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {activeAccount?.id === account.id ? (
-                    <Badge variant="secondary">{t("account.active")}</Badge>
+                    <Badge variant="success">{t("account.active")}</Badge>
                   ) : (
                     <Button variant="ghost" size="sm" onClick={() => setActiveAccount(account.id)}>
                       {t("account.setActive")}
@@ -262,6 +262,7 @@ export function SettingsPage() {
                   id={key}
                   className="font-mono text-sm"
                   spellCheck={false}
+                  title={settings[key]}
                   value={settings[key]}
                   onChange={(e) => update({ [key]: e.target.value })}
                 />
