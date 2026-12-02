@@ -88,26 +88,24 @@ describe("server content fixture DOM", () => {
     expect(input("Search server-compatible projects")).toBeNull(); expect(dom.document.body.textContent).not.toContain("Server Mod fixture");
   });
 });
-test("CurseForge server versions retain native provider hint and explicit side warning", async () => {
+test("CurseForge server search and version switching are disabled as unavailable while toggle/remove remain enabled", async () => {
   const cf = await import("@/lib/curseforge");
-  spies.push(spyOn(cf, "curseForgeVersions").mockResolvedValue([
-    { id: "456", name: "Allowed", version_number: "456", game_versions: ["1.21.4"], loaders: ["fabric"], date_published: "2026-01-01", available: true },
-    { id: "455", name: "Restricted", version_number: "455", game_versions: ["1.21.4"], loaders: ["fabric"], date_published: "2026-01-01", available: false },
-  ]));
+  spies.push(spyOn(cf, "searchCurseForgeProjects").mockResolvedValue([]));
+  spies.push(spyOn(cf, "curseForgeVersions").mockResolvedValue([]));
   const { calls } = await setup("stopped", { serverModsList: async () => ({ stage: "server.mods.list", id: server.id, entries: [{ ...entry, kind: "mod", source: { provider: "curseforge", project_id: "123", version_id: "454" } }], unmanaged: [] }) });
-  await click("Choose version");
-  expect(dom.document.body.textContent).toContain("does not verify server-side compatibility");
-  expect(button("Author has disabled third-party downloads").disabled).toBe(true);
-  await click("Switch version");
-  expect(calls[0]?.slice(0, 6)).toEqual(["Mods.SetVersion", "/fixtures", server.id, "123", "456", { provider: "curseforge", workers: 8, retries: 2 }]);
-  expect(JSON.stringify(calls)).not.toContain("api_key");
+  expect(button("CurseForge (Unavailable)").disabled).toBe(true);
+  expect(button("Choose version").disabled).toBe(true);
+  await click("Disable");
+  expect(calls[0]?.[0]).toBe("Mods.Disable");
+  expect(cf.searchCurseForgeProjects).not.toHaveBeenCalled();
+  expect(cf.curseForgeVersions).not.toHaveBeenCalled();
 });
 for (const reverse of [false, true]) test(`server content blocks ambiguous cross-provider ID/slug selector (${reverse})`, async () => {
-  const cf = await import("@/lib/curseforge");
-  spies.push(spyOn(cf, "curseForgeVersions").mockResolvedValue([{ id: "456", name: "Allowed", version_number: "456", game_versions: ["1.21.4"], loaders: ["fabric"], date_published: "2026-01-01", available: true }]));
-  const entries = [{ ...entry, file: "mods/cf.jar", source: { provider: "curseforge", project_id: "123", version_id: "454" } }, { ...entry, file: "mods/modrinth.jar", source: { provider: "modrinth", project_id: "other", slug: "123", version_id: "old" } }];
+  const mr = await import("@/lib/modrinth");
+  spies.push(spyOn(mr, "serverProjectVersions").mockResolvedValue([{ id: "456", project_id: "123", name: "Allowed", version_number: "456", game_versions: ["1.21.4"], loaders: ["fabric"], date_published: "2026-01-01" }]));
+  const entries = [{ ...entry, file: "mods/modrinth.jar", source: { provider: "modrinth", project_id: "123", version_id: "454" } }, { ...entry, file: "mods/cf.jar", source: { provider: "curseforge", project_id: "other", slug: "123", version_id: "old" } }];
   const { calls } = await setup("stopped", { serverModsList: async () => ({ stage: "server.mods.list", id: server.id, entries: reverse ? entries.reverse() : entries, unmanaged: [] }) as never });
-  const row = [...dom.document.querySelectorAll("article")].find(el => el.textContent?.includes("mods/cf.jar"))!;
+  const row = [...dom.document.querySelectorAll("article")].find(el => el.textContent?.includes("mods/modrinth.jar"))!;
   await act(async () => (row.querySelector("button") as unknown as HTMLButtonElement).click());
   expect(button("Switch version").disabled).toBe(true); expect(dom.document.body.textContent).toContain("version switching is unsafe");
   await click("Switch version"); expect(calls).toHaveLength(0);

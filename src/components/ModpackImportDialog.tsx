@@ -5,7 +5,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSettings } from "@/lib/settings";
-import { curseForgeKeyStatus } from "@/lib/curseforge";
 import { openDialog } from "@/lib/native";
 import { suggestedModpackInstanceId, validModpackInstanceId } from "@/lib/modpackImport";
 import { previewModpack, modpackPreviewErrorCode, type ModpackPreview, type ModpackPreviewErrorCode } from "@/lib/modpackPreview";
@@ -26,7 +25,7 @@ export function ModpackImportDialog(props: Props) {
   const { settings } = useSettings();
   return jobs.open ? <ImportForm key={`${settings.instancesDir}\0${settings.storeDir}\0${jobs.selected ?? "draft"}`} {...props} /> : null;
 }
-function ImportForm({ onOpenSettings, onOpenInstance, pickArchive = chooseArchive, inspectArchive = previewModpack, keyStatus = curseForgeKeyStatus }: Props) {
+function ImportForm({ onOpenInstance, pickArchive = chooseArchive, inspectArchive = previewModpack }: Props) {
   const { settings } = useSettings();
   const jobs = useModpackTasks();
   const zh = settings.language === "zh";
@@ -36,21 +35,11 @@ function ImportForm({ onOpenSettings, onOpenInstance, pickArchive = chooseArchiv
   const state = controller?.getSnapshot();
   const draft = jobs.registry.draft(settings.instancesDir, settings.storeDir);
   const preview = draft.preview;
-  const [hasKey, setHasKey] = useState(false);
-  const [keyChecking, setKeyChecking] = useState(false);
-  const [keyError, setKeyError] = useState(false);
-  const [keyRevision, setKeyRevision] = useState(0);
   const [picking, setPicking] = useState(false);
   const [previewError, setPreviewError] = useState<ModpackPreviewErrorCode | null>(null);
   const alive = useRef(true);
   const pickingRef = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => {
-    if (preview?.provider !== "curseforge" || controller) return;
-    let active = true; setHasKey(false); setKeyChecking(true); setKeyError(false);
-    void keyStatus().then(value => { if (active) setHasKey(value); }).catch(() => { if (active) setKeyError(true); }).finally(() => { if (active) setKeyChecking(false); });
-    return () => { active = false; };
-  }, [preview?.provider, controller, keyStatus, keyRevision]);
   const pick = async () => {
     if (pickingRef.current || controller) return;
     pickingRef.current = true; setPicking(true); setPreviewError(null);
@@ -71,8 +60,8 @@ function ImportForm({ onOpenSettings, onOpenInstance, pickArchive = chooseArchiv
   };
   const previewNotice = previewError === "MODPACK_PREVIEW_ARCHIVE_TOO_LARGE"
     ? say(
-        "This archive is larger than 512 MiB. This version of JMCL cannot import local modpacks above that size. Choose a smaller archive.",
-        "这个整合包超过了 512 MiB，当前版本无法导入这么大的本地整合包。请选择体积更小的整合包。",
+        "This archive is larger than 8 GiB. This version of JMCL cannot import local modpacks above that size. Choose a smaller archive.",
+        "这个整合包超过了 8 GiB，当前版本无法导入这么大的本地整合包。请选择体积更小的整合包。",
       )
     : previewError === "MODPACK_PREVIEW_LIMIT"
       ? say(
@@ -83,7 +72,7 @@ function ImportForm({ onOpenSettings, onOpenInstance, pickArchive = chooseArchiv
           "Couldn't read a modpack preview from this file. Check that it is a Modrinth .mrpack or CurseForge .zip export, or choose another file.",
           "未能读取整合包预览。请确认文件是从 Modrinth 导出的 .mrpack 或从 CurseForge 导出的 .zip，或选择其他文件。",
         );
-  const ready = !!preview && validModpackInstanceId(draft.id) && !picking && (preview.provider !== "curseforge" || (hasKey && !keyChecking));
+  const ready = !!preview && preview.provider !== "curseforge" && validModpackInstanceId(draft.id) && !picking;
   const start = () => {
     if (!ready || controller || pickingRef.current) return;
     jobs.start({ ...downloadOptions(settings), directory: settings.instancesDir, storeDirectory: settings.storeDir, id: draft.id, file: draft.file, provider: preview!.provider });
@@ -120,11 +109,10 @@ function ImportForm({ onOpenSettings, onOpenInstance, pickArchive = chooseArchiv
                   {state.summary.files_skipped > 0 && <p className="text-xs text-muted-foreground">{say("Skipped files may be optional or not applicable to clients. Core does not return their individual names.", "跳过的文件可能为可选项或不适用于客户端，Core 未返回逐项名称。")}</p>}
                 </section>
               )}
-              {(state.canResume || state.canEdit || (state.error?.startsWith("CURSEFORGE_") && onOpenSettings) || (!state.busy && onOpenInstance)) && (
+              {(state.canResume || state.canEdit || (!state.busy && onOpenInstance)) && (
                 <div className="flex flex-wrap gap-2">
                   {state.canResume && <Button disabled={state.busy} onClick={() => void controller.run()}>{say("Resume game setup", "恢复游戏准备")}</Button>}
                   {state.canEdit && <Button variant="outline" onClick={jobs.edit}>{say("Edit selection and retry", "修改选择并重试")}</Button>}
-                  {state.error?.startsWith("CURSEFORGE_") && onOpenSettings && <Button variant="outline" onClick={() => { jobs.hide(); onOpenSettings(); }}>{say("Open Settings", "打开设置")}</Button>}
                   {!state.busy && onOpenInstance && <Button variant="outline" disabled={!currentRoot} onClick={openInstance}>{state.phase === "success" ? say("Open instance", "打开实例") : say("Inspect instance", "检查实例")}</Button>}
                 </div>
               )}
@@ -169,13 +157,13 @@ function ImportForm({ onOpenSettings, onOpenInstance, pickArchive = chooseArchiv
                 </div>
               </dl>
               {preview?.provider === "curseforge" && (
-                <div className="space-y-2 rounded-md border bg-muted/35 p-3">
-                  <p role="status">{keyChecking ? say("Checking saved key…", "检查已保存密钥…") : hasKey ? say("Uses your saved OS credential-store key. Author download restrictions remain enforced.", "使用系统凭据库中已保存的密钥，仍遵守作者下载限制。") : say("A saved CurseForge key is required. Open Settings, save it, then return; your selection is kept.", "需要已保存的 CurseForge 密钥。请打开设置保存后返回，所选内容会保留。")}</p>
-                  {keyError && <p role="alert" className="text-destructive">{say("Cannot access the native credential store.", "无法访问原生凭据库。")}</p>}
-                  <div className="flex flex-wrap gap-2">
-                    {onOpenSettings && <Button variant="outline" size="sm" onClick={() => { jobs.hide(); onOpenSettings(); }}>{say("Open Settings", "打开设置")}</Button>}
-                    <Button variant="outline" size="sm" disabled={keyChecking} onClick={() => setKeyRevision(value => value + 1)}>{say("Refresh key status", "刷新密钥状态")}</Button>
-                  </div>
+                <div className="space-y-1 rounded-md border bg-muted/35 p-3 text-sm">
+                  <p role="status">
+                    {say(
+                      "CurseForge is temporarily unavailable. CurseForge API access must be provided by the launcher, so importing CurseForge modpacks is currently disabled. Please use a Modrinth (.mrpack) modpack.",
+                      "CurseForge 暂不可用。CurseForge API 密钥需由启动器提供，当前暂不支持导入 CurseForge 整合包，请使用 Modrinth（.mrpack）整合包。",
+                    )}
+                  </p>
                 </div>
               )}
             </div>

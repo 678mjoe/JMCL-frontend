@@ -42,12 +42,16 @@ describe("modpack import application-owned flow", () => {
     await act(async () => finish()); expect(dom.document.body.textContent).toContain("Skipped"); expect(dom.document.body.textContent).toContain("Ready to open");
     await click("Open instance"); expect(ui.getOpened()).toBe("demo-pack"); expect(imports).toBe(1);
   });
-  test("settings detour preserves archive and ID; missing key never submits", async () => {
-    let saved = false;
-    const ui = await setup({ preview: async () => ({ ...metadata, provider: "curseforge", files_optional: 1 }), keyStatus: async () => saved });
-    await click("Choose archive"); await fill("#pack-instance-id", "custom"); expect(button("Confirm and install").disabled).toBe(true);
-    await click("Open Settings"); expect(ui.getSettings()).toBe(1); saved = true; await click("New import");
-    expect((dom.document.querySelector("#pack-instance-id") as unknown as HTMLInputElement).value).toBe("custom"); expect(dom.document.body.textContent).toContain("Demo Pack"); expect(button("Confirm and install").disabled).toBe(false); expect(ui.getOpens()).toBe(0);
+  test("curseforge modpack shows unavailable notice and never permits install or queries key status", async () => {
+    let statusCalls = 0;
+    const ui = await setup({ preview: async () => ({ ...metadata, provider: "curseforge", files_optional: 1 }), keyStatus: async () => { statusCalls++; return true; } });
+    await click("Choose archive"); await fill("#pack-instance-id", "custom");
+    expect(dom.document.body.textContent).toContain("CurseForge is temporarily unavailable");
+    expect(button("Open Settings")).toBeUndefined();
+    expect(button("Refresh key status")).toBeUndefined();
+    expect(button("Confirm and install").disabled).toBe(true);
+    expect(statusCalls).toBe(0);
+    expect(ui.getOpens()).toBe(0);
   });
   test("existing ID offers editing in place without dropping selected archive", async () => {
     await setup({ session: goodSession({ instanceList: async () => ({ instances: [{ id: "demo-pack" }] }) }) }); await click("Choose archive"); await click("Confirm and install");
@@ -71,7 +75,7 @@ describe("modpack import application-owned flow", () => {
     expect(button("Confirm and install").disabled).toBe(true);
     const notice = dom.document.querySelector('[role="status"]')!;
     expect(notice.textContent).toContain("That alone does not mean it cannot be installed");
-    expect(notice.textContent).not.toContain("512 MiB");
+    expect(notice.textContent).not.toContain("8 GiB");
     expect(notice.querySelector(".text-destructive")).toBeNull();
     expect(dom.document.querySelector('[role="alert"]')).toBeNull();
     expect(dom.document.body.textContent).not.toContain("PRIVATE");
@@ -85,7 +89,7 @@ describe("modpack import application-owned flow", () => {
     });
     await click("选择归档");
     const notice = dom.document.querySelector('[role="status"]')!;
-    expect(notice.textContent).toContain("超过了 512 MiB");
+    expect(notice.textContent).toContain("超过了 8 GiB");
     expect(notice.textContent).toContain("当前版本无法导入");
     expect(dom.document.querySelector('[role="alert"]')).toBeNull();
     expect(button("确认并安装").disabled).toBe(true);

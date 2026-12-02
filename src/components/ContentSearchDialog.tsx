@@ -1,6 +1,5 @@
 import { downloadOptions } from "@/lib/downloadOptions";
 import { hasAmbiguousContentProject } from "@/lib/contentIdentity";
-import { searchCurseForgeProjects, curseForgeVersions } from "@/lib/curseforge";
 type CatalogProject = ModrinthProject & { available?: boolean };
 type CatalogVersion = ModrinthVersion & { available?: boolean };
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -80,7 +79,7 @@ export function ContentSearchDialog({
 }: ContentSearchDialogProps) {
   const { openSession } = useLauncher();
   const { settings, t } = useSettings();
-  const [provider, setProvider] = useState<"modrinth" | "curseforge">("modrinth");
+  const [provider] = useState<"modrinth">("modrinth");
   const [detail, setDetail] = useState<CatalogProject | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CatalogProject[] | null>(null);
@@ -108,7 +107,7 @@ export function ContentSearchDialog({
 
   // Reset to the list level whenever the dialog is (re)opened.
   useEffect(() => {
-    if (open) { setDetail(initialProject ?? null); if (initialProject) setProvider("modrinth"); }
+    if (open) { setDetail(initialProject ?? null); }
   }, [open, initialProject]);
 
   // Debounced catalog search; empty query browses by downloads.
@@ -118,7 +117,7 @@ export function ContentSearchDialog({
     setSearching(true);
     setSearchError(null);
     const timer = setTimeout(() => {
-      (provider === "curseforge" ? searchCurseForgeProjects(kind, query, instance.version_id, loader) : searchProjects(kind, query, instance.version_id, loader))
+      searchProjects(kind, query, instance.version_id, loader)
         .then((hits) => {
           if (!current) return;
           setResults(hits);
@@ -126,12 +125,12 @@ export function ContentSearchDialog({
         })
         .catch((e) => {
           if (!current) return;
-          setSearchError(provider === "curseforge" ? (settings.language === "zh" ? "目录请求失败，请检查设置 → CurseForge 中的 API key。" : "Catalog request failed. Check your API key in Settings → CurseForge.") : errorText(e));
+          setSearchError(errorText(e));
           setSearching(false);
         });
     }, 350);
     return () => { current = false; clearTimeout(timer); };
-  }, [open, detail, provider, query, kind, instance.version_id, loader, settings.language, initialProject]);
+  }, [open, detail, query, kind, instance.version_id, loader, initialProject]);
 
   // Load the compatible version list when entering a project detail.
   useEffect(() => {
@@ -139,7 +138,7 @@ export function ContentSearchDialog({
     let current = true;
     setVersions(null);
     setVersionsError(null);
-    (provider === "curseforge" ? curseForgeVersions(detail.project_id, kind, instance.version_id, loader) : projectVersions(detail.project_id, kind, instance.version_id, loader))
+    projectVersions(detail.project_id, kind, instance.version_id, loader)
       .then((vs) => {
         if (!current) return;
         setVersions(vs.filter(v => kind !== "mods" || (loader !== null && v.game_versions.includes(instance.version_id) && v.loaders.includes(loader)))
@@ -147,10 +146,10 @@ export function ContentSearchDialog({
       })
       .catch((e) => {
         if (!current) return;
-        setVersionsError(provider === "curseforge" ? (settings.language === "zh" ? "版本请求失败，请检查设置 → CurseForge 中的 API key。" : "Version request failed. Check your API key in Settings → CurseForge.") : errorText(e));
+        setVersionsError(errorText(e));
       });
     return () => { current = false; };
-  }, [open, detail, provider, kind, instance.version_id, loader, settings.language, initialProject]);
+  }, [open, detail, kind, instance.version_id, loader, initialProject]);
 
   const install = useCallback(
     async (project: CatalogProject, version: CatalogVersion) => {
@@ -189,7 +188,6 @@ export function ContentSearchDialog({
             projectId,
             version.id,
             {
-              ...(provider === "curseforge" ? { provider } : {}),
               ...(kind === "mods" && loader ? { loader } : {}),
               ...downloadOptions(settings),
               store_directory: settings.storeDir,
@@ -216,7 +214,7 @@ export function ContentSearchDialog({
         toast.success(t("content.search.installedToast", { name: project.title }));
         onChanged();
       } catch (e) {
-        if (alive.current) toast.error(provider === "curseforge" ? (settings.language === "zh" ? "CurseForge 操作失败，请检查设置并刷新后重试。" : "CurseForge operation failed. Check Settings → CurseForge and refresh before retrying.") : errorText(e));
+        if (alive.current) toast.error(errorText(e));
       } finally {
         if (session) void session.close();
         installLock.current = false;
@@ -427,12 +425,12 @@ export function ContentSearchDialog({
           </DialogTitle>
         </DialogHeader>
         <label className="grid shrink-0 gap-1.5 text-sm font-medium">{settings.language === "zh" ? "内容来源" : "Catalog provider"}
-          <select aria-label="Catalog provider" className="jmcl-field h-9 w-full min-w-0 font-normal" value={provider} disabled={installingId !== null || !!initialProject} onChange={event => { setProvider(event.target.value as "modrinth" | "curseforge"); setDetail(null); setResults(null); setVersions(null); setSearchError(null); setVersionsError(null); }}>
+          <select aria-label="Catalog provider" className="jmcl-field h-9 w-full min-w-0 font-normal" value={provider} disabled={installingId !== null || !!initialProject} onChange={() => {}}>
             <option value="modrinth">Modrinth</option>
-            <option value="curseforge">CurseForge</option>
+            <option value="curseforge" disabled>{settings.language === "zh" ? "CurseForge（暂不可用）" : "CurseForge (Unavailable)"}</option>
           </select>
         </label>
-        {provider === "curseforge" && <p className="text-xs text-muted-foreground">{settings.language === "zh" ? "请先在设置 → CurseForge 保存 API key，保存后重新打开目录。第三方下载被禁用的文件不可安装。最多显示前 500 个匹配文件。" : "Save an API key in Settings → CurseForge, then reopen this catalog. Files with disabled third-party downloads cannot be installed. At most the first 500 matching files are shown."}</p>}
+        {!initialProject && <p className="text-xs text-muted-foreground">{settings.language === "zh" ? "CurseForge 暂不可用（API 密钥应由启动器提供），当前仅支持 Modrinth 目录。" : "CurseForge is temporarily unavailable (the API key must be provided by the launcher). Only the Modrinth catalog is currently supported."}</p>}
         {detail ? renderDetailLevel(detail) : renderSearchLevel()}
       </DialogContent>
     </Dialog>

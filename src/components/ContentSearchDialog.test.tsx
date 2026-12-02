@@ -21,54 +21,58 @@ async function change(selector: string, value: string) {
     element.dispatchEvent(new dom.Event("change", { bubbles: true }) as unknown as Event);
   });
 }
-const project = { project_id: "123", title: "CF fixture", slug: "fixture", author: "", description: "Synthetic", downloads: 0, icon_url: null, available: true };
-const version = { id: "456", name: "Allowed", version_number: "456", game_versions: ["1.21.4"], loaders: ["fabric"], date_published: "2026-01-01", available: true };
+const project = { project_id: "123", title: "Modrinth fixture", slug: "fixture", author: "", description: "Synthetic", downloads: 0, icon_url: null };
+const version = { id: "456", project_id: "123", name: "Allowed", version_number: "456", game_versions: ["1.21.4"], loaders: ["fabric"], date_published: "2026-01-01" };
 const instance = { id: "content-fixture", version_id: "1.21.4", fabric_loader: "0.16.10" } as InstanceManifest;
 async function setup(entries: ContentEntry[] = [], session = { close: async () => {} } as CoreSession) {
   localStorage.setItem("jmcl.settings.v1", JSON.stringify({ language: "en", instancesDir: "/fixture", storeDir: "/store", downloadWorkers: 6, downloadRetries: 0 }));
   const host = dom.document.createElement("div"); dom.document.body.append(host); root = createRoot(host as unknown as HTMLElement);
   let changed = 0; let open = true;
   const render = async () => { await act(async () => root!.render(<SettingsProvider><LauncherContext.Provider value={{ status: "ready", core: null, error: null, session, openSession: async () => session }}><ContentSearchDialog kind="mods" instance={instance} entries={entries} open={open} onOpenChange={value => { open = value; }} onChanged={() => { changed++; }} /></LauncherContext.Provider></SettingsProvider>)); };
-  await render(); await change('[aria-label="Catalog provider"]', "curseforge");
+  await render();
   return { render, close: () => { open = false; }, changes: () => changed };
 }
 const waitSearch = async () => act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
 afterEach(async () => { await act(async () => root?.unmount()); root = undefined; for (const spy of spies.splice(0)) spy.mockRestore(); dom.document.body.replaceChildren(); localStorage.clear(); });
-test("client content provider identity, restricted versions and repeated click guard", async () => {
-  spies.push(spyOn(cf, "searchCurseForgeProjects").mockResolvedValue([project]));
-  spies.push(spyOn(cf, "curseForgeVersions").mockResolvedValue([version, { ...version, id: "455", available: false }]));
+test("CurseForge option is disabled as unavailable and never triggers CF search", async () => {
+  const cfSpy = spies.push(spyOn(cf, "searchCurseForgeProjects").mockResolvedValue([]));
+  spies.push(spyOn(modrinth, "searchProjects").mockResolvedValue([project]));
+  await setup();
+  const cfOption = dom.document.querySelector('select[aria-label="Catalog provider"] option[value="curseforge"]') as unknown as HTMLOptionElement;
+  expect(cfOption.disabled).toBe(true);
+  expect(cfOption.textContent).toContain("Unavailable");
+  expect(dom.document.body.textContent).toContain("CurseForge is temporarily unavailable");
+  await change('[aria-label="Catalog provider"]', "curseforge");
+  await waitSearch();
+  expect((dom.document.querySelector('[aria-label="Catalog provider"]') as unknown as HTMLSelectElement).value).toBe("modrinth");
+  expect(cf.searchCurseForgeProjects).not.toHaveBeenCalled();
+  void cfSpy;
+});
+test("client content provider identity and repeated click guard", async () => {
+  spies.push(spyOn(modrinth, "searchProjects").mockResolvedValue([project]));
+  spies.push(spyOn(modrinth, "projectVersions").mockResolvedValue([version]));
   let finish!: () => void; const calls: unknown[][] = [];
   const session = { close: async () => {}, contentInstall: async (...args: unknown[]) => { calls.push(args); await new Promise<void>(resolve => { finish = resolve; }); }, contentSetVersion: async () => { throw new Error("wrong provider collision"); } } as unknown as CoreSession;
-  const ui = await setup([{ source: { provider: "modrinth", project_id: "123", version_id: "456" } } as ContentEntry], session);
-  await waitSearch(); const row = [...dom.document.querySelectorAll("button")].find(b => b.textContent?.startsWith("CF fixture"))!; await act(async () => row.click());
-  expect(button("Third-party download unavailable").disabled).toBe(true);
+  const ui = await setup([{ source: { provider: "curseforge", project_id: "123", version_id: "456" } } as ContentEntry], session);
+  await waitSearch(); const row = [...dom.document.querySelectorAll("button")].find(b => b.textContent?.startsWith("Modrinth fixture"))!; await act(async () => row.click());
   await act(async () => { button("Install").click(); button("Install").click(); });
-  expect(calls).toHaveLength(1); expect(calls[0]?.[4]).toMatchObject({ provider: "curseforge", version_id: "456", workers: 6, retries: 0 });
-  expect((dom.document.querySelector('[aria-label="Catalog provider"]') as unknown as HTMLSelectElement).disabled).toBe(true);
+  expect(calls).toHaveLength(1); expect(calls[0]?.[4]).toMatchObject({ provider: "modrinth", version_id: "456", workers: 6, retries: 0 });
   await act(async () => finish()); expect(ui.changes()).toBe(1); expect(JSON.stringify(calls)).not.toContain("api_key");
 });
-test("client content installed CF versions send native key intent", async () => {
-  spies.push(spyOn(cf, "searchCurseForgeProjects").mockResolvedValue([project])); spies.push(spyOn(cf, "curseForgeVersions").mockResolvedValue([version]));
-  const calls: unknown[][] = [];
-  const session = { close: async () => {}, contentSetVersion: async (...args: unknown[]) => { calls.push(args); } } as unknown as CoreSession;
-  await setup([{ source: { provider: "curseforge", project_id: "123", version_id: "454" } } as ContentEntry], session);
-  await waitSearch(); const row = [...dom.document.querySelectorAll("button")].find(b => b.textContent?.startsWith("CF fixture"))!; await act(async () => row.click());
-  await click("Switch version"); expect(calls[0]?.[5]).toMatchObject({ provider: "curseforge", workers: 6, retries: 0 });
-});
-test("late CF results cannot overwrite newer provider or closed dialog", async () => {
+test("late results cannot overwrite closed dialog", async () => {
   let finish!: (value: typeof project[]) => void;
-  spies.push(spyOn(cf, "searchCurseForgeProjects").mockImplementation(() => new Promise(resolve => { finish = resolve; })));
-  const ui = await setup(); await waitSearch(); await change('[aria-label="Catalog provider"]', "modrinth");
-  await act(async () => finish([{ ...project, title: "Stale CF" }]));
-  expect(dom.document.body.textContent).not.toContain("Stale CF");
-  ui.close(); await ui.render(); await waitSearch(); expect(dom.document.body.textContent).not.toContain("Stale CF");
+  spies.push(spyOn(modrinth, "searchProjects").mockImplementation(() => new Promise(resolve => { finish = resolve; })));
+  const ui = await setup(); await waitSearch();
+  ui.close(); await ui.render(); await waitSearch();
+  await act(async () => finish([{ ...project, title: "Stale Modrinth" }]));
+  expect(dom.document.body.textContent).not.toContain("Stale Modrinth");
 });
 for (const reverse of [false, true]) test(`client content blocks ambiguous cross-provider ID/slug selector (${reverse})`, async () => {
-  spies.push(spyOn(cf, "searchCurseForgeProjects").mockResolvedValue([project])); spies.push(spyOn(cf, "curseForgeVersions").mockResolvedValue([version]));
-  const entries = [{ source: { provider: "curseforge", project_id: "123", version_id: "454" } }, { source: { provider: "modrinth", project_id: "other", slug: "123", version_id: "old" } }] as ContentEntry[];
+  spies.push(spyOn(modrinth, "searchProjects").mockResolvedValue([project])); spies.push(spyOn(modrinth, "projectVersions").mockResolvedValue([version]));
+  const entries = [{ source: { provider: "modrinth", project_id: "123", version_id: "454" } }, { source: { provider: "curseforge", project_id: "other", slug: "123", version_id: "old" } }] as ContentEntry[];
   let calls = 0;
   await setup(reverse ? entries.reverse() : entries, { close: async () => {}, contentSetVersion: async () => { calls++; } } as unknown as CoreSession);
-  await waitSearch(); const row = [...dom.document.querySelectorAll("button")].find(b => b.textContent?.startsWith("CF fixture"))!; await act(async () => row.click());
+  await waitSearch(); const row = [...dom.document.querySelectorAll("button")].find(b => b.textContent?.startsWith("Modrinth fixture"))!; await act(async () => row.click());
   expect(button("Switch version").disabled).toBe(true); expect(dom.document.body.textContent).toContain("version switching is unsafe");
   await click("Switch version"); expect(calls).toBe(0);
 });

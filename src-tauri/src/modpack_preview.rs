@@ -6,11 +6,11 @@ use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-const MAX_ARCHIVE: u64 = 512 * 1024 * 1024; // matches Core's archive input ceiling
-const MAX_DIRECTORY: u64 = 8 * 1024 * 1024;
-const MAX_MANIFEST: u64 = 4 * 1024 * 1024; // deliberately smaller preview budget
-const MAX_ENTRIES: u16 = 65_534; // ZIP64 is not supported by this preview
-const MAX_FILES: usize = 4096;
+const MAX_ARCHIVE: u64 = 8 * 1024 * 1024 * 1024; // matches Core's archive input ceiling
+const MAX_DIRECTORY: u64 = 32 * 1024 * 1024;
+const MAX_MANIFEST: u64 = 16 * 1024 * 1024;
+const MAX_ENTRIES: u64 = 262_144;
+const MAX_FILES: usize = 16_384;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct PreviewError {
@@ -88,8 +88,9 @@ pub fn preview(file: &str) -> Result<ModpackPreview> {
 }
 
 // Validate the central-directory budget before the ZIP library allocates its
-// entry map. Multi-disk, prepended/self-extracting, ZIP64 and ambiguous manifests
-// are intentionally unsupported rather than silently guessed.
+// entry map. Supports standard ZIP32 and single-disk ZIP64 archives; multi-disk,
+// prepended/self-extracting, incomplete ZIP64 sentinels and ambiguous manifests
+// are rejected rather than silently guessed.
 fn directory_budget(input: &mut (impl Read + Seek), length: u64) -> Result<usize> {
     if length < 22 {
         return Err(invalid());
@@ -112,22 +113,87 @@ fn directory_budget(input: &mut (impl Read + Seek), length: u64) -> Result<usize
         .ok_or_else(invalid)?;
     let u16at = |i| u16::from_le_bytes([tail[offset + i], tail[offset + i + 1]]);
     let u32at = |i| u32::from_le_bytes(tail[offset + i..offset + i + 4].try_into().unwrap());
-    let count = u16at(10);
-    if u16at(4) != 0
-        || u16at(6) != 0
-        || u16at(8) != count
-        || count > MAX_ENTRIES
-        || u32at(12) == u32::MAX
-        || u32at(16) == u32::MAX
-    {
+    let eocd_pos = length - tail_len as u64 + offset as u64;
+    let disk_num = u16at(4);
+    let cd_disk = u16at(6);
+    let disk_entries = u16at(8);
+    let total_entries = u16at(10);
+    let cd_size32 = u32at(12);
+    let cd_offset32 = u32at(16);
+    let has_zip64_sentinel = disk_num == u16::MAX
+        || cd_disk == u16::MAX
+        || disk_entries == u16::MAX
+        || total_entries == u16::MAX
+        || cd_size32 == u32::MAX
+        || cd_offset32 == u32::MAX;
+    let mut loc = [0u8; 20];
+    let has_locator = if eocd_pos >= 20 {
+        input
+            .seek(SeekFrom::Start(eocd_pos - 20))
+            .map_err(|_| invalid())?;
+        input.read_exact(&mut loc).map_err(|_| invalid())?;
+        loc[..4] == *b"PK\x06\x07"
+    } else {
+        false
+    };
+    let (count, directory_size, directory_start, expected_cd_end) = if has_locator {
+        let loc_disk = u32::from_le_bytes(loc[4..8].try_into().unwrap());
+        let eocd64_offset = u64::from_le_bytes(loc[8..16].try_into().unwrap());
+        let total_disks = u32::from_le_bytes(loc[16..20].try_into().unwrap());
+        if loc_disk != 0 || total_disks != 1 {
+            return Err(err("MODPACK_PREVIEW_UNSUPPORTED"));
+        }
+        let eocd64_limit = eocd_pos - 20;
+        if eocd64_offset
+            .checked_add(56)
+            .is_none_or(|v| v > eocd64_limit)
+        {
+            return Err(invalid());
+        }
+        input
+            .seek(SeekFrom::Start(eocd64_offset))
+            .map_err(|_| invalid())?;
+        let mut eocd64 = [0u8; 56];
+        input.read_exact(&mut eocd64).map_err(|_| invalid())?;
+        if eocd64[..4] != *b"PK\x06\x06" {
+            return Err(invalid());
+        }
+        let record_size = u64::from_le_bytes(eocd64[4..12].try_into().unwrap());
+        if record_size < 44
+            || eocd64_offset
+                .checked_add(12)
+                .and_then(|v| v.checked_add(record_size))
+                != Some(eocd64_limit)
+        {
+            return Err(invalid());
+        }
+        let disk64 = u32::from_le_bytes(eocd64[16..20].try_into().unwrap());
+        let cd_disk64 = u32::from_le_bytes(eocd64[20..24].try_into().unwrap());
+        let disk_entries64 = u64::from_le_bytes(eocd64[24..32].try_into().unwrap());
+        let total_entries64 = u64::from_le_bytes(eocd64[32..40].try_into().unwrap());
+        let cd_size64 = u64::from_le_bytes(eocd64[40..48].try_into().unwrap());
+        let cd_offset64 = u64::from_le_bytes(eocd64[48..56].try_into().unwrap());
+        if disk64 != 0 || cd_disk64 != 0 || disk_entries64 != total_entries64 {
+            return Err(err("MODPACK_PREVIEW_UNSUPPORTED"));
+        }
+        (total_entries64, cd_size64, cd_offset64, eocd64_offset)
+    } else if has_zip64_sentinel {
         return Err(err("MODPACK_PREVIEW_UNSUPPORTED"));
-    }
-    let directory_size = u32at(12) as u64;
-    let directory_start = u32at(16) as u64;
-    if directory_size > MAX_DIRECTORY {
+    } else {
+        if disk_num != 0 || cd_disk != 0 || disk_entries != total_entries {
+            return Err(err("MODPACK_PREVIEW_UNSUPPORTED"));
+        }
+        (
+            total_entries as u64,
+            cd_size32 as u64,
+            cd_offset32 as u64,
+            eocd_pos,
+        )
+    };
+    if count > MAX_ENTRIES || directory_size > MAX_DIRECTORY {
         return Err(limit());
     }
-    if directory_start + directory_size != length - tail_len as u64 + offset as u64 {
+    if directory_start.checked_add(directory_size) != Some(expected_cd_end) {
         return Err(invalid());
     }
     // Scan raw directory records so duplicate names cannot be hidden by a ZIP
@@ -564,7 +630,7 @@ mod tests {
         assert_eq!(inspect(data).unwrap_err().code, "MODPACK_PREVIEW_INVALID");
     }
     #[test]
-    fn rejects_zip64_and_multidisk_preview() {
+    fn rejects_multidisk_and_incomplete_zip64_preview() {
         for offset in [4, 6, 10] {
             let mut data = archive(&[("manifest.json", CF.as_bytes())], false);
             let eocd = data.len() - 22;
@@ -574,6 +640,31 @@ mod tests {
                 "MODPACK_PREVIEW_UNSUPPORTED"
             );
         }
+    }
+    #[test]
+    fn accepts_valid_zip64_preview() {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file(
+                "modrinth.index.json",
+                zip::write::SimpleFileOptions::default().large_file(true),
+            )
+            .unwrap();
+        writer.write_all(MR.as_bytes()).unwrap();
+        let data = writer.finish().unwrap().into_inner();
+        let preview = inspect(data).unwrap();
+        assert_eq!(preview.provider, "modrinth");
+        assert_eq!(preview.name, "Test Pack");
+    }
+    #[test]
+    #[ignore = "real 2 GiB modpack check: pass JMCL_REAL_MRPACK=/path/to/pack.mrpack"]
+    fn inspects_real_large_mrpack_when_configured() {
+        let path = std::env::var("JMCL_REAL_MRPACK").expect("JMCL_REAL_MRPACK must be set");
+        let parsed = preview(&path).unwrap();
+        assert_eq!(parsed.provider, "modrinth");
+        assert!(!parsed.name.is_empty());
+        assert!(!parsed.minecraft_version.is_empty());
+        println!("preview={:?}", parsed);
     }
     #[test]
     fn preview_does_not_write_or_extract_other_entries() {
