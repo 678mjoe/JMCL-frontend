@@ -1,0 +1,118 @@
+name: Preview Windows x64 package with Rust Core
+
+on:
+  push:
+    branches: [preview/rust-core-windows-x64]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-rust-win-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: 1.4.4
+  RUST_VERSION: 1.99.1
+  CORE_REVISION: 1ac91e15f1ebfb105723869f6d61c7f148913071
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  windows-x64:
+    if: github.event.repository.visibility == 'public'
+    name: Build Windows x64 release preview (Rust core)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: 678mjoe/JMCLCore
+          ref: ${{ env.CORE_REVISION }}
+          path: .ci-core
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Select pinned Rust (official rustup)
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
+          rustup default "$RUST_VERSION"
+          test "$(rustc -Vv | sed -n 's/^host: //p' | tr -d '\r')" = 'x86_64-pc-windows-msvc'
+      - name: Build Rust Core and stage matching sidecar
+        run: |
+          test "$(git -C .ci-core rev-parse HEAD)" = "$CORE_REVISION"
+          cargo build --locked --release --manifest-path .ci-core/rust/Cargo.toml
+          mkdir -p backend-binaries
+          cp .ci-core/rust/target/release/jmcl-core-rust.exe backend-binaries/jmcl-core.exe
+          bash scripts/prepare-sidecar.sh backend-binaries/jmcl-core.exe
+      - name: Install dependencies and verify Tauri bridge tests
+        run: |
+          bun install --frozen-lockfile
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          bun scripts/test-account-core.ts
+          bun scripts/test-capabilities-core.ts
+      - name: Build release Windows x64 NSIS installer (unsigned preview)
+        run: bun run tauri build --ci --no-sign --bundles nsis
+      - name: Verify NSIS payload and stage upload artifacts
+        run: |
+          python - <<'PY'
+          import hashlib, os, shutil, struct, subprocess, tempfile
+          from pathlib import Path
+
+          nsis_dir = Path("src-tauri/target/release/bundle/nsis")
+          packages = list(nsis_dir.glob("*-setup.exe"))
+          assert len(packages) == 1, f"Expected 1 NSIS package, found {packages}"
+          installer = packages[0]
+          assert installer.name == "jmcl_0.1.0_x64-setup.exe", installer.name
+
+          staged = Path("backend-binaries/jmcl-core.exe")
+          staged_sha = hashlib.sha256(staged.read_bytes()).hexdigest()
+
+          sevenzip = shutil.which("7z") or str(Path(os.environ["ProgramFiles"]) / "7-Zip/7z.exe")
+          assert Path(sevenzip).is_file(), f"7z not found: {sevenzip}"
+
+          def check_pe64(path: Path):
+              data = path.read_bytes()
+              assert data[:2] == b"MZ", f"Not PE: {path}"
+              pe_offset = struct.unpack_from("<I", data, 60)[0]
+              assert data[pe_offset:pe_offset + 6] == b"PE\x00\x00\x64\x86", f"Not AMD64 PE: {path}"
+
+          with tempfile.TemporaryDirectory() as td:
+              subprocess.run([sevenzip, "x", "-y", f"-o{td}", str(installer)], check=True)
+              root = Path(td)
+              core_files = list(root.rglob("jmcl-core.exe"))
+              host_files = list(root.rglob("jmcl.exe"))
+              assert len(core_files) == 1, core_files
+              assert len(host_files) == 1, host_files
+              check_pe64(core_files[0])
+              check_pe64(host_files[0])
+              embedded_sha = hashlib.sha256(core_files[0].read_bytes()).hexdigest()
+              assert embedded_sha == staged_sha, (embedded_sha, staged_sha)
+
+          upload = Path("dist-upload")
+          upload.mkdir(parents=True, exist_ok=True)
+          out_installer = upload / installer.name
+          out_core = upload / "jmcl-core.exe"
+          shutil.copy2(installer, out_installer)
+          shutil.copy2(staged, out_core)
+
+          installer_sha = hashlib.sha256(out_installer.read_bytes()).hexdigest()
+          sums = f"{installer_sha}  {out_installer.name}\n{staged_sha}  {out_core.name}\n"
+          (upload / "SHA256SUMS.txt").write_text(sums, encoding="utf-8")
+          print(sums)
+          PY
+      - name: Upload Windows x64 preview artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmcl-windows-x64-rust-preview
+          path: dist-upload/
+          retention-days: 14
+          if-no-files-found: error
